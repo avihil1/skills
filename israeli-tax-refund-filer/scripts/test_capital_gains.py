@@ -5,6 +5,10 @@ Made-up numbers: salary 800,000, a nominal gain of 100,000 and a real gain of 93
 after the inflationary split. Expected by hand: CG tax 93,000 x 25% = 23,250 and
 surtax (893,000 - 721,560) x 3% = 5,143.20.
 
+These numbers pin the arithmetic for a supplied `real_gain`. They do not show that a
+§102 gain should be indexed: Form 1399י' does it automatically, and the law is unsettled
+(see SKILL.md, Step 4).
+
 Run: python3 scripts/test_capital_gains.py
 """
 from calculate_tax import calculate_capital_gains, load_tax_year_data
