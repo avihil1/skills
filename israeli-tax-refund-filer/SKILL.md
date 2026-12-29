@@ -108,7 +108,9 @@ the folder rather than reporting the documents as missing.
 
 First, **show the user what was already extracted** from the Form 106 documents:
 - Person name and ID (from `person_name`, `person_id`)
-- Employer name (from `employer_name`)
+- Employer name (`employer_name`) for each Form 106. Use the employer listed on that year's form.
+  If the name is missing or ambiguous, ask the filer. Never infer it from their current workplace,
+  email address, or workspace.
 - Gross salary and tax withheld
 - Nekudot zikui already applied by employer, in NIS (from `nekudot_zikui_employer_nis`)
 - Pension contributions (employee + employer)
@@ -638,14 +640,15 @@ withheld. For §102 equity it shows two separate lines — `שווי הטבה ל
 (taxed as salary, already inside field 158) and `רווח הון מנייר ערך` — plus `מס רווח הון מנייר ערך`.
 The annex needs sale date, proceeds and original cost **per sale**, which the 106 does not carry.
 
-**The document that does: the trustee's per-sale order confirmations.** For an RSU/option plan the
-trustee (IBI Capital, ESOP, Altshuler, …) issues a "Sale of Trustee Shares Activity Statement" per
-sale, carrying Grant Date, shares, sale price, an *Income Component* (value at grant, taxed as
+**Trustee sale confirmations.** If the filer sold shares through a trustee,
+identify the trustee from the plan documents or ask the filer. Look for a confirmation for each sale,
+such as a "Sale of Trustee Shares Activity Statement". Check the grant date, number of shares,
+sale price, an *Income Component* (value at grant, taxed as
 salary) and a *Capital Component*, plus the USD→NIS rate used. **Reconcile before entering
 anything:** the income components summed in NIS must equal the 106's §102 salary line, and the
 capital components its רווח הון line. On a real return these matched to within 0.31 ₪, which is what
-proved the field mapping was right. Ask the employer's equity team who the trustee is rather than
-guessing. These statements often print *"cannot be submitted to the Tax Authorities as a statement
+proved the field mapping was right. These statements often print
+*"cannot be submitted to the Tax Authorities as a statement
 for tax return"* — they are fine as working data, but the formal instrument is the trustee's annual
 certificate or טופס 867.
 
