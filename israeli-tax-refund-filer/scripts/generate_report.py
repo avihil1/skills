@@ -63,6 +63,8 @@ def generate_report(calc: dict) -> str:
     lines.append("| פריט | סכום (₪) |")
     lines.append("|------|----------|")
     lines.append(f"| שכר ברוטו | {fmt(income['gross_salary'])} |")
+    if income["national_insurance_benefits"]:
+        lines.append(f"| גמלאות מביטוח לאומי (לא בטופס 106) | {fmt(income['national_insurance_benefits'])} |")
     lines.append(f"| מס שנוכה במקור | {fmt(summary['total_tax_withheld'])} |")
     lines.append("")
 
@@ -108,14 +110,14 @@ def generate_report(calc: dict) -> str:
     # 5b. Insurance
     ic = calc.get("insurance_credit")
     if ic and ic.get("policies"):
-        lines.append("## 5b. ביטוח חיים/סיכון (סעיף 45)")
+        lines.append("## 5b. ביטוח חיים/סיכון (סעיף 45א)")
         lines.append("")
         lines.append("| פוליסה | מבטח | מבוטח | סכום (₪) |")
         lines.append("|--------|------|-------|----------|")
         for p in ic["policies"]:
             lines.append(f"| {p.get('type', 'ביטוח')} | {p.get('insurer', '?')} | {p.get('person_name', '?')} | {fmt(p['amount'])} |")
         lines.append("")
-        lines.append(f"**זיכוי (25%):** {fmt(ic['credit'])} ₪")
+        lines.append(f"**זיכוי (25% מתוך {fmt(ic['eligible_amount'])} ₪ מזכים):** {fmt(ic['credit'])} ₪")
         lines.append("")
 
     # 6. Capital Gains
@@ -189,7 +191,7 @@ def generate_report(calc: dict) -> str:
     lines.append(f"| זיכוי תרומות (סעיף 46) | -{fmt(dc['credit'])} |")
     ic = calc.get("insurance_credit")
     if ic and ic["credit"] > 0:
-        lines.append(f"| זיכוי ביטוח חיים (סעיף 45) | -{fmt(ic['credit'])} |")
+        lines.append(f"| זיכוי ביטוח חיים (סעיף 45א) | -{fmt(ic['credit'])} |")
     lines.append(f"| **חבות מס נטו** | **{fmt(summary['net_tax_liability'])}** |")
     lines.append(f"| מס שנוכה במקור | {fmt(summary['total_tax_withheld'])} |")
     lines.append("")

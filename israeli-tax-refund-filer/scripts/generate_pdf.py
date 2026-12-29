@@ -89,6 +89,9 @@ def generate_pdf(calc: dict, output_path: str):
     income = calc["income"]
     draw_rtl(width - 20*mm, y, f"שכר ברוטו שנתי: {fmt(income['gross_salary'])} ₪")
     y -= 6*mm
+    if income["national_insurance_benefits"]:
+        draw_rtl(width - 20*mm, y, f"גמלאות מביטוח לאומי: {fmt(income['national_insurance_benefits'])} ₪")
+        y -= 6*mm
     draw_rtl(width - 20*mm, y, f"מס שנוכה במקור: {fmt(summary['total_tax_withheld'])} ₪")
     y -= 6*mm
     draw_rtl(width - 20*mm, y, f"מעסיקים: {', '.join(income['employers'])}")

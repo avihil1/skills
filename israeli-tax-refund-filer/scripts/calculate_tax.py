@@ -8,12 +8,19 @@ personal_details.json format:
   "gender": "male" | "female",
   "children": [{"age": 3}, {"age": 7}, {"age": 15}],
   "single_parent": false,
-  "oleh_year": null | 1 | 2 | 3,
+  "aliyah_month": null | "2024-07",
   "degree": null | "ba" | "ma" | "vocational",
   "degree_graduation_year": null | 2023,
-  "disability_100": false,
-  "reserve_days": 0
+  "degree_study_years": null | 3,
+  "degree_claim_year": null | 2022,
+  "combat_reserve_days_prev_year": 0,
+  "national_insurance_benefits": 0,
+  "national_insurance_tax_withheld": 0
 }
+
+degree_claim_year: only for studies that ended before 2023, the single year elected for the credit.
+national_insurance_*: taxable benefits paid directly by ביטוח לאומי and NOT included in a Form 106.
+A child's "age" is the age REACHED during the tax year (0 = born that year).
 
 Outputs JSON to stdout with full calculation breakdown.
 """
@@ -57,11 +64,78 @@ def load_tax_year_data(year: str) -> dict:
     return data
 
 
+def child_points(year: int, age: int, mother_side: bool) -> float:
+    """Points for one child (ss. 40(ב), 66(ג)(4)-(5)); the schedule changed in 2022 and 2024.
+
+    mother_side also covers a single parent of either gender.
+    """
+    if not 0 <= age <= 18:
+        return 0
+    if age == 18:
+        return 0.5 if mother_side else 0
+    if age <= 5:
+        return [2.5, 4.5, 4.5, 3.5, 2.5, 2.5][age] if year >= 2024 else (2.5 if age else 1.5)
+    extra_point = year >= 2024 or (year >= 2022 and age <= 12)
+    return mother_side + extra_point
+
+
+def oleh_points(year: int, aliyah_month: str) -> float:
+    """s.35: a fraction of a point per month since aliyah, assuming residence all year."""
+    aliyah_year, month = map(int, aliyah_month.split("-"))
+    if not 1 <= month <= 12:
+        raise ValueError(f"aliyah_month must be YYYY-MM, got {aliyah_month}")
+    twelfths_by_month = [3] * 18 + [2] * 12 + [1] * 12
+    if aliyah_year >= 2022:
+        twelfths_by_month = [1] * 12 + twelfths_by_month
+    first = (year - aliyah_year) * 12 - (month - 1)
+    return sum(twelfths_by_month[max(0, first):max(0, first + 12)]) / 12
+
+
+def degree_points(year: int, degree: str, grad_year: int, study_years, claim_year) -> float:
+    """ss. 40ג-40ד: points start the year AFTER studies ended."""
+    points, max_years = (0.5, 2) if degree == "ma" else (1, 3)
+    years_since = year - grad_year
+    if grad_year < 2023:
+        # One year only, the first or second after graduation, at the filer's choice.
+        if years_since not in (1, 2):
+            return 0
+        if claim_year not in (grad_year + 1, grad_year + 2):
+            raise ValueError(
+                f"degree_claim_year must be {grad_year + 1} or {grad_year + 2}: the credit for studies "
+                f"that ended in {grad_year} is given once, in the year the filer elected")
+        return points if year == claim_year else 0
+    if not study_years:
+        raise ValueError("degree_study_years is required for studies that ended in 2023 or later")
+    return points if 1 <= years_since <= min(study_years, max_years) else 0
+
+
+def combat_reserve_points(year: int, days: int) -> float:
+    """s.39ב, from the PREVIOUS year's combat reserve days.
+
+    shortcut: the 2026-2027 temporary schedule only; from 2028 it starts at 20 days.
+    """
+    if year < 2026 or days < 30:
+        return 0
+    if days < 50:
+        return 0.5 if days < 40 else 0.75
+    return min(4, 1 + (days - 50) // 5 * 0.25)
+
+
 def calculate_nekudot_zikui(personal: dict, tax_data: dict, tax_year: int) -> dict:
     """Calculate total nekudot zikui points and NIS value."""
     nz = tax_data["nekudot_zikui"]
     point_value = tax_data["credit_point_value"]
     breakdown = []
+
+    retired = {
+        "oleh_year": "use aliyah_month (YYYY-MM)",
+        "reserve_days": "use combat_reserve_days_prev_year",
+        "disability_100": "s.9(5) exempts income up to a ceiling, it is not credit points; "
+                          "this calculator does not model it, use the portal's חישוב",
+    }
+    for key, fix in retired.items():
+        if personal.get(key):
+            raise ValueError(f"{key} is no longer supported: {fix}")
 
     gender = personal.get("gender", "male")
     if gender == "female":
@@ -73,86 +147,31 @@ def calculate_nekudot_zikui(personal: dict, tax_data: dict, tax_year: int) -> di
 
     total_points = points
 
+    def add(category, p):
+        nonlocal total_points
+        if p:
+            breakdown.append({"category": category, "points": p})
+            total_points += p
+
+    mother_side = gender == "female" or bool(personal.get("single_parent"))
     for child in personal.get("children", []):
-        age = child.get("age", 0)
-        if age == 0:
-            p = nz["child_born_this_year"]
-            breakdown.append({"category": f"ילד שנולד השנה", "points": p})
-        elif 1 <= age <= 5:
-            p = nz["child_1_to_5"]
-            breakdown.append({"category": f"ילד גיל {age}", "points": p})
-        elif 6 <= age <= 17:
-            p = nz["child_6_to_17"]
-            breakdown.append({"category": f"ילד גיל {age}", "points": p})
-        elif age == 18:
-            p = nz["child_18"]
-            breakdown.append({"category": f"ילד גיל 18", "points": p})
-        else:
-            continue
-        total_points += p
+        age = child["age"]
+        add("ילד שנולד השנה" if age == 0 else f"ילד גיל {age}", child_points(tax_year, age, mother_side))
 
     if personal.get("single_parent"):
-        p = nz["single_parent"]
-        breakdown.append({"category": "הורה יחיד", "points": p})
-        total_points += p
+        add("הורה יחיד", nz["single_parent"])
 
-    oleh_year = personal.get("oleh_year")
-    if oleh_year == 1:
-        p = nz["oleh_year_1"]
-        breakdown.append({"category": "עולה חדש - שנה 1", "points": p})
-        total_points += p
-    elif oleh_year == 2:
-        p = nz["oleh_year_2"]
-        breakdown.append({"category": "עולה חדש - שנה 2", "points": p})
-        total_points += p
-    elif oleh_year == 3:
-        p = nz["oleh_year_3"]
-        breakdown.append({"category": "עולה חדש - שנה 3", "points": p})
-        total_points += p
+    if personal.get("aliyah_month"):
+        add("עולה חדש", round(oleh_points(tax_year, personal["aliyah_month"]), 4))
 
-    degree = personal.get("degree")
-    grad_year = personal.get("degree_graduation_year")
+    degree, grad_year = personal.get("degree"), personal.get("degree_graduation_year")
     if degree and grad_year:
-        years_since = tax_year - grad_year
-        if degree == "ba" or degree == "vocational":
-            if grad_year >= 2023 and 0 <= years_since <= 2:
-                p = nz["ba_degree"]
-                breakdown.append({"category": f"תואר ראשון/מקצועי", "points": p})
-                total_points += p
-            elif 2014 <= grad_year < 2023 and years_since == 0:
-                p = nz["ba_degree"]
-                breakdown.append({"category": f"תואר ראשון/מקצועי", "points": p})
-                total_points += p
-        elif degree == "ma":
-            if grad_year >= 2023 and 0 <= years_since <= 1:
-                p = nz["ma_degree"]
-                breakdown.append({"category": "תואר שני", "points": p})
-                total_points += p
-            elif 2014 <= grad_year < 2023 and years_since == 0:
-                p = nz["ma_degree"]
-                breakdown.append({"category": "תואר שני", "points": p})
-                total_points += p
+        add("תואר שני" if degree == "ma" else "תואר ראשון/מקצועי",
+            degree_points(tax_year, degree, grad_year, personal.get("degree_study_years"),
+                          personal.get("degree_claim_year")))
 
-    if personal.get("disability_100"):
-        p = nz["disability_100"]
-        breakdown.append({"category": "נכות 100%", "points": p})
-        total_points += p
-
-    # Section 39b reserve credit: Amendment 283 applies from 2026 tax year (for 2025 service onward)
-    reserve_days = personal.get("reserve_days", 0)
-    if reserve_days > 0 and tax_year >= 2026:
-        if reserve_days >= 60:
-            p = nz["reserve_60_days"]
-            breakdown.append({"category": f"מילואים ({reserve_days} ימים)", "points": p})
-            total_points += p
-        elif reserve_days >= 45:
-            p = nz["reserve_45_days"]
-            breakdown.append({"category": f"מילואים ({reserve_days} ימים)", "points": p})
-            total_points += p
-        elif reserve_days >= 20:
-            p = nz["reserve_20_days"]
-            breakdown.append({"category": f"מילואים ({reserve_days} ימים)", "points": p})
-            total_points += p
+    reserve_days = personal.get("combat_reserve_days_prev_year", 0)
+    add(f"מילואים כלוחם ({reserve_days} ימים בשנה הקודמת)", combat_reserve_points(tax_year, reserve_days))
 
     nis_value = total_points * point_value
 
@@ -232,12 +251,12 @@ def calculate_donations_credit(donations: list, taxable_income: float, tax_data:
     floor = tax_data["donation_floor"]
     ceiling = taxable_income * tax_data["donation_ceiling_pct"]
 
-    # The floor is a minimum-donation THRESHOLD, not a deductible: clear it and the
+    # The floor is a minimum-donation THRESHOLD, not a deductible: exceed it and the
     # whole amount qualifies. Subtracting it understated the credit.
-    eligible = total_qualifying if total_qualifying >= floor else 0
+    eligible = total_qualifying if total_qualifying > floor else 0
     eligible = min(eligible, ceiling)
     credit = eligible * tax_data["donation_credit_rate"]
-    excess = max(0, (total_qualifying if total_qualifying >= floor else 0) - ceiling)
+    excess = max(0, (total_qualifying if total_qualifying > floor else 0) - ceiling)
 
     return {
         "qualifying_donations": qualifying,
@@ -257,7 +276,7 @@ def calculate_pension_credit(aggregated_106: dict, tax_data: dict) -> dict:
     total_pension_employee = aggregated_106.get("total_pension_employee", 0)
     # The 7% cap runs on the capped "משכורת מזכה", NOT on full salary. Using full
     # salary inflated the credit ~4x for high earners.
-    gross_salary = tax_data["mashkoret_mezaka_monthly"] * 12
+    gross_salary = min(aggregated_106.get("total_gross_salary", 0), tax_data["mashkoret_mezaka_monthly"] * 12)
 
     ceiling = gross_salary * tax_data["pension_45a_employee_ceiling_pct"]
     qualifying = min(total_pension_employee, ceiling)
@@ -274,16 +293,26 @@ def calculate_pension_credit(aggregated_106: dict, tax_data: dict) -> dict:
     }
 
 
-def calculate_insurance_credit(insurance: list, primary_id: str) -> dict:
-    """Calculate Section 45 life insurance credit for private policies claimed by primary filer."""
+def calculate_insurance_credit(insurance: list, primary_id: str, aggregated_106: dict, tax_data: dict) -> dict:
+    """Calculate Section 45A life insurance credit for private policies claimed by primary filer.
+
+    Insurance and pension share one 7% cap, and insurance alone is capped at 5%. Pension
+    fills the cap first because its credit rate is higher, then premiums already credited
+    through payroll (Form 106).
+    """
     claimable = [i for i in insurance if i.get("claimed_by") == primary_id]
     total_premiums = sum(i["amount"] for i in claimable)
+    pension = calculate_pension_credit(aggregated_106, tax_data)
+    room = min(pension["ceiling_amount"] - pension["qualifying_amount"], pension["salary_for_ceiling"] * 0.05)
+    room = max(0, room - aggregated_106.get("total_life_insurance", 0))
+    eligible = min(total_premiums, room)
     credit_rate = 0.25
-    credit = total_premiums * credit_rate
+    credit = eligible * credit_rate
 
     return {
         "policies": claimable,
         "total_premiums": round(total_premiums, 2),
+        "eligible_amount": round(eligible, 2),
         "credit_rate": credit_rate,
         "credit": round(credit, 2),
     }
@@ -347,7 +376,8 @@ def calculate_refund(parsed_data: dict, personal: dict) -> dict:
         "employers": [],
     })
 
-    taxable_income = primary_agg["total_gross_salary"]
+    benefits = personal.get("national_insurance_benefits", 0)
+    taxable_income = primary_agg["total_gross_salary"] + benefits
 
     income_tax = calculate_income_tax(taxable_income, tax_data["brackets"])
 
@@ -391,7 +421,7 @@ def calculate_refund(parsed_data: dict, personal: dict) -> dict:
     pension_credit = calculate_pension_credit(primary_agg, tax_data)
 
     insurance_credit = calculate_insurance_credit(
-        parsed_data.get("insurance", []), primary_id
+        parsed_data.get("insurance", []), primary_id, primary_agg, tax_data
     )
 
     gross_tax = income_tax["total_tax"] + surtax + capital_gains["tax"]
@@ -409,7 +439,7 @@ def calculate_refund(parsed_data: dict, personal: dict) -> dict:
     total_credits = employer_total_credits + additional_credits
     net_tax = max(0, gross_tax - total_credits)
 
-    total_withheld = primary_agg["total_tax_withheld"]
+    total_withheld = primary_agg["total_tax_withheld"] + personal.get("national_insurance_tax_withheld", 0)
     refund = total_withheld - net_tax
 
     return {
@@ -418,6 +448,7 @@ def calculate_refund(parsed_data: dict, personal: dict) -> dict:
         "spouse": parsed_data["persons"]["spouse"],
         "income": {
             "gross_salary": primary_agg["total_gross_salary"],
+            "national_insurance_benefits": benefits,
             "employers": primary_agg["employers"],
             "form_106_count": len([f for f in parsed_data["form_106"] if f["person_id"] == primary_id]),
         },

@@ -1,4 +1,139 @@
 {
+  "2020": {
+    "brackets": [
+      {
+        "from": 0,
+        "to": 75960,
+        "rate": 0.1
+      },
+      {
+        "from": 75961,
+        "to": 108960,
+        "rate": 0.14
+      },
+      {
+        "from": 108961,
+        "to": 174960,
+        "rate": 0.2
+      },
+      {
+        "from": 174961,
+        "to": 243120,
+        "rate": 0.31
+      },
+      {
+        "from": 243121,
+        "to": 505920,
+        "rate": 0.35
+      },
+      {
+        "from": 505921,
+        "to": 651600,
+        "rate": 0.47
+      }
+    ],
+    "surtax_threshold": 651600,
+    "surtax_rate_active": 0.03,
+    "credit_point_value": 2628,
+    "donation_floor": 190,
+    "donation_ceiling_pct": 0.3,
+    "donation_credit_rate": 0.35,
+    "pension_45a_credit_rate": 0.35,
+    "pension_45a_employee_ceiling_pct": 0.07,
+    "capital_gains_rate": 0.25,
+    "capital_gains_rate_substantial": 0.3,
+    "mashkoret_mezaka_monthly": 8800
+  },
+  "2021": {
+    "brackets": [
+      {
+        "from": 0,
+        "to": 75480,
+        "rate": 0.1
+      },
+      {
+        "from": 75481,
+        "to": 108360,
+        "rate": 0.14
+      },
+      {
+        "from": 108361,
+        "to": 173880,
+        "rate": 0.2
+      },
+      {
+        "from": 173881,
+        "to": 241680,
+        "rate": 0.31
+      },
+      {
+        "from": 241681,
+        "to": 502920,
+        "rate": 0.35
+      },
+      {
+        "from": 502921,
+        "to": 647640,
+        "rate": 0.47
+      }
+    ],
+    "surtax_threshold": 647640,
+    "surtax_rate_active": 0.03,
+    "credit_point_value": 2616,
+    "donation_floor": 190,
+    "donation_ceiling_pct": 0.3,
+    "donation_credit_rate": 0.35,
+    "pension_45a_credit_rate": 0.35,
+    "pension_45a_employee_ceiling_pct": 0.07,
+    "capital_gains_rate": 0.25,
+    "capital_gains_rate_substantial": 0.3,
+    "mashkoret_mezaka_monthly": 8700
+  },
+  "2022": {
+    "brackets": [
+      {
+        "from": 0,
+        "to": 77400,
+        "rate": 0.1
+      },
+      {
+        "from": 77401,
+        "to": 110880,
+        "rate": 0.14
+      },
+      {
+        "from": 110881,
+        "to": 178080,
+        "rate": 0.2
+      },
+      {
+        "from": 178081,
+        "to": 247440,
+        "rate": 0.31
+      },
+      {
+        "from": 247441,
+        "to": 514920,
+        "rate": 0.35
+      },
+      {
+        "from": 514921,
+        "to": 663240,
+        "rate": 0.47
+      }
+    ],
+    "surtax_threshold": 663240,
+    "surtax_rate_active": 0.03,
+    "credit_point_value": 2676,
+    "donation_floor": 190,
+    "donation_ceiling_pct": 0.3,
+    "donation_credit_rate": 0.35,
+    "pension_45a_credit_rate": 0.35,
+    "pension_45a_employee_ceiling_pct": 0.07,
+    "capital_gains_rate": 0.25,
+    "capital_gains_rate_substantial": 0.3,
+    "mashkoret_mezaka_monthly": 8900
+  },
   "2023": {
     "brackets": [
       {
@@ -34,7 +169,6 @@
     ],
     "surtax_threshold": 698280,
     "surtax_rate_active": 0.03,
-    "surtax_rate_passive": 0.03,
     "credit_point_value": 2820,
     "donation_floor": 200,
     "donation_ceiling_pct": 0.3,
@@ -43,7 +177,7 @@
     "pension_45a_employee_ceiling_pct": 0.07,
     "capital_gains_rate": 0.25,
     "capital_gains_rate_substantial": 0.3,
-    "rental_exempt_monthly": 5300
+    "mashkoret_mezaka_monthly": 9400
   },
   "2024": {
     "brackets": [
@@ -80,16 +214,15 @@
     ],
     "surtax_threshold": 721560,
     "surtax_rate_active": 0.03,
-    "surtax_rate_passive": 0.03,
     "credit_point_value": 2904,
-    "donation_floor": 200,
+    "donation_floor": 207,
     "donation_ceiling_pct": 0.3,
     "donation_credit_rate": 0.35,
     "pension_45a_credit_rate": 0.35,
     "pension_45a_employee_ceiling_pct": 0.07,
     "capital_gains_rate": 0.25,
     "capital_gains_rate_substantial": 0.3,
-    "rental_exempt_monthly": 5471
+    "mashkoret_mezaka_monthly": 9700
   },
   "2025": {
     "brackets": [
@@ -126,7 +259,6 @@
     ],
     "surtax_threshold": 721560,
     "surtax_rate_active": 0.03,
-    "surtax_rate_passive": 0.03,
     "credit_point_value": 2904,
     "donation_floor": 207,
     "donation_ceiling_pct": 0.3,
@@ -135,7 +267,6 @@
     "pension_45a_employee_ceiling_pct": 0.07,
     "capital_gains_rate": 0.25,
     "capital_gains_rate_substantial": 0.3,
-    "rental_exempt_monthly": 5654,
     "surtax_rate_capital_extra": 0.02,
     "mashkoret_mezaka_monthly": 9700
   },
@@ -174,35 +305,20 @@
     ],
     "surtax_threshold": 721560,
     "surtax_rate_active": 0.03,
-    "surtax_rate_passive": 0.05,
     "credit_point_value": 2904,
-    "donation_floor": 200,
+    "donation_floor": 207,
     "donation_ceiling_pct": 0.3,
     "donation_credit_rate": 0.35,
     "pension_45a_credit_rate": 0.35,
     "pension_45a_employee_ceiling_pct": 0.07,
     "capital_gains_rate": 0.25,
     "capital_gains_rate_substantial": 0.3,
-    "rental_exempt_monthly": 5654,
-    "surtax_rate_capital_extra": 0.02
+    "surtax_rate_capital_extra": 0.02,
+    "mashkoret_mezaka_monthly": 9700
   },
   "nekudot_zikui": {
     "resident_male": 2.25,
     "resident_female": 2.75,
-    "child_born_this_year": 1.5,
-    "child_1_to_5": 2.5,
-    "child_6_to_17": 1.0,
-    "child_18": 0.5,
-    "single_parent": 1.0,
-    "oleh_year_1": 3.0,
-    "oleh_year_2": 2.0,
-    "oleh_year_3": 1.0,
-    "ba_degree": 1.0,
-    "ma_degree": 0.5,
-    "vocational": 1.0,
-    "disability_100": 2.0,
-    "reserve_20_days": 0.5,
-    "reserve_45_days": 0.75,
-    "reserve_60_days": 1.0
+    "single_parent": 1.0
   }
 }

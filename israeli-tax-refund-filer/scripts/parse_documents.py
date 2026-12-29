@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sys
+from datetime import date
 from pathlib import Path
 
 try:
@@ -673,7 +674,7 @@ if __name__ == "__main__":
         sys.exit(1)
 
     folder = sys.argv[1]
-    year = "2024"
+    year = str(date.today().year - 1)
     if "--year" in sys.argv:
         idx = sys.argv.index("--year")
         if idx + 1 < len(sys.argv):

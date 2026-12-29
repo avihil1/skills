@@ -38,11 +38,16 @@ For scanned PDFs (optional): `brew install tesseract` + `pip install pytesseract
 ### Step 1: Set up the data folder
 
 Ask the user for:
-- **Tax year** (default: previous calendar year)
+- **Tax year** (default: previous calendar year). A refund can be claimed until 31 December of the
+  sixth year after the tax year (§160): 2020 closes 31.12.2026, 2025 closes 31.12.2031. Each year is
+  a separate request with its own documents. Ask whether earlier open years were ever claimed.
 - **Document folder** (default: `~/Documents/tax-refund-<YEAR>/`)
 
 Verify the folder exists and list its contents. If empty, tell the user to place their documents there:
 - Form 106 PDFs (from each employer)
+- ביטוח לאומי annual confirmation (אישור שנתי למס הכנסה), if they received דמי לידה, אבטלה, דמי פגיעה or
+  שמירת היריון. These are taxable. Check whether the employer already included them in the Form 106;
+  only amounts that are **not** in a 106 are entered separately (see *Income tab*)
 - Donation receipts (PDFs **and** images — jpg, jpeg, bmp, gif)
 - Bank account management confirmation (אישור ניהול חשבון) — required for refund deposit
 - Brokerage statements (optional)
@@ -116,12 +121,17 @@ Ask the user to **confirm** the extracted data is correct (especially the name, 
 
 Then ask **only** for details that are NOT in the Form 106:
 - Gender (male/female)
-- Children: count and ages
+- Children: the age each one **reaches during the tax year** (0 = born that year, 18 = turns 18)
 - Single parent? (yes/no)
-- Oleh chadash? (which year of aliyah benefits, if any)
-- Academic degree? (BA/MA/vocational, graduation year)
-- 100% disability? (yes/no)
-- Reserve service days in the tax year
+- Oleh chadash? (month of aliyah)
+- Academic degree or vocational certificate? (BA/MA/vocational, year studies ended, number of study years).
+  For studies that ended **before 2023** the credit is given once, in either the first or the second year
+  after they ended: ask which year they elected and whether it was already used, for example in the other
+  year's Form 106 or refund. If it was used, leave the degree out
+- **Combat** reserve days in the year **before** the tax year, per the IDF certificate (only matters from
+  tax year 2026)
+- ביטוח לאומי benefits not in any Form 106: gross and tax withheld
+- Anything in *Entitlements the calculator does not model* below
 
 Save as `/tmp/tax-personal-<YEAR>.json`:
 ```json
@@ -129,13 +139,37 @@ Save as `/tmp/tax-personal-<YEAR>.json`:
   "gender": "male",
   "children": [{"age": 3}, {"age": 7}],
   "single_parent": false,
-  "oleh_year": null,
+  "aliyah_month": null,
   "degree": "ba",
-  "degree_graduation_year": 2020,
-  "disability_100": false,
-  "reserve_days": 0
+  "degree_graduation_year": 2023,
+  "degree_study_years": 3,
+  "degree_claim_year": null,
+  "combat_reserve_days_prev_year": 0,
+  "national_insurance_benefits": 0,
+  "national_insurance_tax_withheld": 0
 }
 ```
+
+`aliyah_month` is `"YYYY-MM"`. The script picks the point schedule for the tax year itself: child points
+changed in 2022 and again in 2024, and from age 6 the mother (or a single parent) gets more than the
+father. Run it once per spouse, never on combined salaries.
+
+#### Entitlements the calculator does not model
+
+Ask about each one. If any applies, tell the user the estimate leaves it out and rely on the portal's
+`חישוב` for the figure.
+
+| Entitlement | What it gives |
+|---|---|
+| Discharged soldier / national service — §39א | 2 points a year (1 for service under 23 months for men, 22 for women) over the 36 months after discharge; portal fields `ddl024`/`ddl124` |
+| Preferred locality (יישוב מוטב) — §11 | A percentage of earned income up to a ceiling, after 12 consecutive months of residence. Rate **and** ceiling are per locality and per year: read both from that year's Tax Authority deductions booklet (לוח ניכויים) |
+| Disability — §9(5) | An income **exemption**, not credit points. From 15.11.2021: 90% medical disability (one impairment at 40%+ if weighted), permanent or 185+ days. Ceiling for work income, 365+ days, 2024-2027: 445,200 ₪ |
+| Disabled child (נטול יכולת) — §45(א) | 2 points per child, Form 116א. Cannot be combined with §44 for the same child |
+| Relative in an institution — §44 | 35% of the cost above 12.5% of taxable income, Form 116א |
+| Aliyah / תושב חוזר ותיק between 5.11.2025 and 31.12.2026 | Exemption on Israeli work income for 2026-2030, up to 600,000 ₪ in 2026 (pro-rated from arrival), on top of the oleh points |
+| Child whose other parent died or is unregistered — §40(ב)(1ב) | The father's child points as well as the mother's |
+| Shift work in an industrial plant — §10 | 15% credit on second/third-shift pay, capped |
+| Early קרן השתלמות withdrawal | Taxed at source at 47%; the real marginal rate may be lower |
 
 ### Step 4: Calculate tax
 
@@ -161,6 +195,14 @@ calculator is; a gap over ~1% means the model is wrong, not the employer. This c
 surfaces bracket-table and ceiling errors, which otherwise show up only as an implausibly large
 refund.
 
+**Compare the credit points too.** The refund line uses the points the *employer* applied, not the ones
+computed here. If `nekudot_zikui.total_nis` is higher than the 106's `nekudot_zikui_employer_nis`, the gap
+is a credit the employer missed and the estimate omits. Tell the user the amount and what caused it.
+
+**Life insurance rarely adds anything for a salaried filer.** Under §45א pension deposits and insurance
+premiums share one cap of 7% of qualifying income (insurance alone: 5%), and premiums already credited
+through payroll count against it. An employee who already fills it gets no credit for a private policy.
+
 Treat any refund over a few thousand ₪ as a red flag to investigate, not a result to report.
 
 **With a capital gain, this calculator's refund is a FLOOR, not the answer.** Only the *real* gain is
@@ -180,6 +222,8 @@ above the *combined* threshold would add 2,000 ₪ of tax that is not due on a 1
 
 **Reserve-duty credit points belong to the FOLLOWING tax year.** Under חוק 283 (effective 1.1.2026),
 service in year N grants points in year N+1, and **no points existed for tax year 2025 or earlier**.
+Only combat service (לוחם) counts. For tax years 2026-2027: 30-39 days give 0.5 point, 40-49 give 0.75,
+50 give 1, and every further 5 days add 0.25, up to 4. From 2028 the scale starts at 20 days.
 An IDF certificate headed "נקודות זיכוי לשנת <N>" is therefore *not* for year N's return — read its
 own body, which says so. Never infer the credit year by symmetry from another certificate; check the
 statute's effective date.
@@ -363,6 +407,12 @@ Fill from the **per-person Form 106 parsed data**, NOT from calculated totals:
 | `txt249` | spouse `pension_employer` | Employer pension deposit — spouse |
 | `txt218` | primary `keren_hishtalmut_salary` | Keren hishtalmut salary — registered |
 | `txt219` | spouse `keren_hishtalmut_salary` | Keren hishtalmut salary — spouse |
+
+**ביטוח לאומי benefits not in a Form 106 go in field 194 (registered) / 196 (spouse), never in 158/172.**
+158/172 are copied from the 106s and already contain benefits the employer paid out, so adding them there
+double-counts or misfiles them. Fields 250/270 are for benefits *not* received as an employee. Field numbers
+are from the 2025 Form 135: check that year's form, find each input by its on-screen label, and read the
+form's help for which withholding field (042 or 040) takes the tax ביטוח לאומי deducted.
 
 **Critical**: `txt244`/`txt245` (insured income) is the income insured for pension, NOT the gross salary. Use the `insured_income` value from the Form 106 parser.
 
