@@ -818,6 +818,19 @@ def extract_form_867(text: str, filename: str, warn) -> dict | None:
 
     amounts = {key: round(sum(found[True] or found[False]), 2) for key, found in rows.items()}
 
+    # A summary can omit the field code printed on the detail rows (13 for gains, 078 for interest).
+    for kind, code, rate in rows:
+        key = (kind, "", rate)
+        if not code or key not in rows or not rows[key][True]:
+            continue
+        total = amounts.pop(key)
+        if rows[key][False]:
+            amounts[key] = round(sum(rows[key][False]), 2)
+        details = round(amounts[kind, code, rate] + amounts.get(key, 0), 2)
+        if total != details or len(rows[key][True]) > 1:
+            warn(f"{filename}: check uncoded total for {kind} at {rate:.0%} manually — "
+                 f"used detail rows ({details:,.2f}) instead of totals ({total:,.2f})")
+
     def items(kind, code_name):
         return [{code_name: code, "rate": rate, "amount": amount}
                 for (k, code, rate), amount in amounts.items() if k == kind]

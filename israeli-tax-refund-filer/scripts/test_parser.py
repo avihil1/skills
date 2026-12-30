@@ -213,6 +213,19 @@ def test_867_rows():
     assert tax(gain, gain)[1:] == (500, True)                               # a copy of the same row
     assert tax(gain, unsigned, ("1,000.00", "סה\"כ רווח הון 25% קוד 13", ""))[1:] == (250, False)
 
+    total = ("1,000.00", 'סה"כ רווח הון 25%', "")
+    for rows in ((gain, unsigned, total), (total, unsigned, gain), (gain, unsigned, total, total)):
+        cert, due, _ = tax(*rows)
+        assert due == 250 and cert["capital_gains"] == [{"code": "13", "rate": 0.25, "amount": 1_000}]
+    assert tax(total)[1] == 250
+    assert tax(gain, ("1,000.00", "הפסד הון 25%", ""), total)[1] == 250
+    assert tax(gain, ("1,000.00", 'סה"כ רווח הון 15%', ""))[1] == 650
+    assert tax(("1,000.00", "ריבית 15%", "078"), ("1,000.00", 'סה"כ ריבית 15%', ""))[0]["interest"] == [
+        {"field": "078", "rate": 0.15, "amount": 1_000}]
+    r = parse({"867.pdf": [pdf("אישור ניכוי מס במקור לשנת המס 2025 טופס 867", gain, total)]})
+    assert warned(r, "uncoded total")
+    assert r["form_867"][0]["capital_gains"] == [{"code": "13", "rate": 0.25, "amount": 2_000}]
+
     cert = tax(("1,000.00", "ריבית 15%", "078"), ("500.00", "ריבית 15%", "078"),
                ("150.00", "מס שנוכה מריבית", "043"), ("75.00", "מס שנוכה מריבית", "043"))[0]
     assert (cert["interest"][0]["amount"], cert["tax_withheld_043"]) == (1_500, 225)
