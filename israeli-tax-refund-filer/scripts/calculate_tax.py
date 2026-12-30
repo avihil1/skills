@@ -15,11 +15,14 @@ personal_details.json format:
   "degree_claim_year": null | 2022,
   "combat_reserve_days_prev_year": 0,
   "national_insurance_benefits": 0,
-  "national_insurance_tax_withheld": 0
+  "national_insurance_tax_withheld": 0,
+  "other_withholding": 0
 }
 
 degree_claim_year: only for studies that ended before 2023, the single year elected for the credit.
 national_insurance_*: taxable benefits paid directly by ביטוח לאומי and NOT included in a Form 106.
+other_withholding: tax withheld (portal fields 040/043) on certificates the parser did NOT extract. Amounts
+under form_867 and gemel_withdrawals, and the §102 tax on a Form 106, are already counted.
 A child's "age" is the age REACHED during the tax year (0 = born that year).
 
 Outputs JSON to stdout with full calculation breakdown.
@@ -296,22 +299,54 @@ def calculate_pension_credit(aggregated_106: dict, tax_data: dict) -> dict:
 def calculate_insurance_credit(insurance: list, primary_id: str, aggregated_106: dict, tax_data: dict) -> dict:
     """Calculate Section 45A life insurance credit for private policies claimed by primary filer.
 
-    Insurance and pension share one 7% cap, and insurance alone is capped at 5%. Pension
-    fills the cap first because its credit rate is higher, then premiums already credited
-    through payroll (Form 106).
+    s.45א(ה)(2) adds up two allowances for a filer whose pension deposits pass a minimum
+    (עמית מוטב, s.47):
+      (א) 7% of insured income up to the salary ceiling, shared with pension deposits; insurance
+          alone at most 5%. Pension fills it first because its credit rate is higher.
+      (ב) 5% of income that is NOT insured for pension (equity income, bonuses), up to twice
+          the salary ceiling less the insured part. Pension within (א) does not use it, so a
+          full pension credit and a premium credit can both be given.
+    Other filers have only a shared 7% of qualifying salary, insured or not (s.45א(ד)). Premiums
+    already credited through payroll come off the total.
     """
-    claimable = [i for i in insurance if i.get("claimed_by") == primary_id]
+    claimable = [i for i in insurance if i.get("claimed_by") == primary_id and i.get("kind", "life") == "life"]
     total_premiums = sum(i["amount"] for i in claimable)
     pension = calculate_pension_credit(aggregated_106, tax_data)
-    room = min(pension["ceiling_amount"] - pension["qualifying_amount"], pension["salary_for_ceiling"] * 0.05)
-    room = max(0, room - aggregated_106.get("total_life_insurance", 0))
-    eligible = min(total_premiums, room)
+    pension_used = pension["qualifying_amount"]
+    shared_income = pension["salary_for_ceiling"]
+
+    gross = aggregated_106.get("total_gross_salary", 0)
+    # Without field 244/245, assume all salary except the §102 benefit is insured.
+    insured = min(gross, aggregated_106.get("total_insured_income", 0)
+                  or gross - aggregated_106.get("total_section_102_work_income", 0))
+    employee = aggregated_106.get("total_pension_employee", 0)
+    # Only what the 106 reports: an employer may deposit less than the employee (6.5% against 7%).
+    employer = aggregated_106.get("total_pension_employer", 0)
+    deposits = employee + employer
+    minimum = tax_data.get("pension_min_deposit_45a")
+    salary_cap = tax_data["mashkoret_mezaka_monthly"] * 12
+    eligible_member = bool(minimum) and deposits >= minimum
+    uninsured_room = 0
+    if eligible_member:
+        shared_income = min(salary_cap, insured)
+        uninsured_room = 0.05 * min(gross - insured, 2 * salary_cap - shared_income)
+    shared_left = shared_income * tax_data["pension_45a_employee_ceiling_pct"] - pension_used
+    shared_room = max(0, min(shared_left, shared_income * 0.05))
+    # Pension credited beyond (א) can only have come out of (ב).
+    uninsured_room = max(0, uninsured_room + min(0, shared_left))
+
+    limit = max(0, shared_room + uninsured_room - aggregated_106.get("total_life_insurance", 0))
+    eligible = min(total_premiums, limit)
     credit_rate = 0.25
     credit = eligible * credit_rate
+    employer_missing = employee > 0 and (not employer or bool(aggregated_106.get("pension_employer_missing")))
 
     return {
         "policies": claimable,
         "total_premiums": round(total_premiums, 2),
+        "shared_room": round(shared_room, 2),
+        "uninsured_income_room": round(uninsured_room, 2),
+        "employer_deposit_missing": bool(minimum) and not eligible_member and employer_missing,
         "eligible_amount": round(eligible, 2),
         "credit_rate": credit_rate,
         "credit": round(credit, 2),
@@ -327,21 +362,30 @@ def calculate_capital_gains(brokerage: list, tax_data: dict) -> dict:
     CPI table and a Form 106 reports only the nominal gain, so a transaction may
     supply `real_gain` explicitly; otherwise the nominal `gain_loss` is used and
     the result is flagged, because a nominal figure OVERSTATES the tax.
+    A transaction may also carry its own `rate`; losses offset the highest rate first.
     """
     if not brokerage:
-        return {"transactions": [], "net_gain_loss": 0, "tax": 0,
+        return {"transactions": [], "net_gain_loss": 0, "taxable_gain": 0, "tax": 0,
                 "carry_forward_loss": 0, "basis": "none", "note": None}
 
     net = sum(t["gain_loss"] for t in brokerage)
     taxable = sum(t.get("real_gain", t["gain_loss"]) for t in brokerage)
     nominal_only = any("real_gain" not in t for t in brokerage)
 
-    if taxable > 0:
-        tax = taxable * tax_data["capital_gains_rate"]
-        carry_forward = 0
-    else:
-        tax = 0
-        carry_forward = abs(taxable)
+    gains, losses = {}, 0
+    for t in brokerage:
+        amount = t.get("real_gain", t["gain_loss"])
+        if amount > 0:
+            rate = t.get("rate") or tax_data["capital_gains_rate"]
+            gains[rate] = gains.get(rate, 0) + amount
+        else:
+            losses -= amount
+    tax = 0
+    for rate in sorted(gains, reverse=True):
+        offset = min(losses, gains[rate])
+        losses -= offset
+        tax += (gains[rate] - offset) * rate
+    carry_forward = max(0, -taxable)
 
     note = None
     if nominal_only and net > 0:
@@ -360,6 +404,36 @@ def calculate_capital_gains(brokerage: list, tax_data: dict) -> dict:
         "basis": "nominal" if nominal_only else "real",
         "note": note,
     }
+
+
+def capital_gain_transactions(parsed_data: dict, primary_agg: dict, certificates: list) -> list:
+    """Broker trades, plus the §102 gain on the 106 and the gains on 867 certificates."""
+    transactions = list(parsed_data.get("brokerage", []))
+    gain_102 = primary_agg.get("total_section_102_capital_gain", 0)
+    if gain_102:
+        # The trustee withholds on the nominal gain, so the estimate uses it too (SKILL.md, Step 4).
+        transactions.append({"security": "סעיף 102 - מסלול רווח הון", "source": "form_106",
+                             "gain_loss": gain_102, "real_gain": gain_102})
+    for cert in certificates:
+        for g in cert.get("capital_gains", []):
+            transactions.append({"security": "טופס 867", "source": cert.get("file", ""), "rate": g["rate"],
+                                 "gain_loss": g["amount"], "real_gain": g["amount"]})
+    return transactions
+
+
+def calculate_investment_income(certificates: list, withdrawals: list) -> dict:
+    """Interest, dividends and קופת גמל להשקעה gains, each taxed at the rate on its certificate."""
+    items = []
+    for cert in certificates:
+        for kind, label in (("interest", "ריבית"), ("dividends", "דיבידנד")):
+            items += [{"type": label, "source": cert.get("file", ""), "field": i.get("field", ""),
+                       "rate": i["rate"], "amount": i["amount"]} for i in cert.get(kind, [])]
+    items += [{"type": "קופת גמל להשקעה", "source": w.get("file", ""), "field": w.get("field", "157"),
+               "rate": w["rate"], "amount": w["real_gain"]} for w in withdrawals]
+    for i in items:
+        i["tax"] = round(i["amount"] * i["rate"], 2)
+    return {"items": items, "total": round(sum(i["amount"] for i in items), 2),
+            "tax": round(sum(i["tax"] for i in items), 2)}
 
 
 def calculate_refund(parsed_data: dict, personal: dict) -> dict:
@@ -381,7 +455,14 @@ def calculate_refund(parsed_data: dict, personal: dict) -> dict:
 
     income_tax = calculate_income_tax(taxable_income, tax_data["brackets"])
 
-    capital_gains = calculate_capital_gains(parsed_data.get("brokerage", []), tax_data)
+    def counted(key):
+        """Certificates that belong in this person's return (a joint one counts for one spouse)."""
+        return [d for d in parsed_data.get(key, []) if d.get("counted_for") in (None, "", primary_id)]
+    certificates, withdrawals = counted("form_867"), counted("gemel_withdrawals")
+
+    capital_gains = calculate_capital_gains(
+        capital_gain_transactions(parsed_data, primary_agg, certificates), tax_data)
+    investment_income = calculate_investment_income(certificates, withdrawals)
 
     # Surtax base is ALL taxable income, salary + capital (the taxable/real gain).
     #
@@ -392,7 +473,7 @@ def calculate_refund(parsed_data: dict, personal: dict) -> dict:
     # phantom 2% of the gain to the tax and understated the refund.
     surtax = 0
     surtax_details = None
-    capital_income = max(0, capital_gains.get("taxable_gain", capital_gains["net_gain_loss"]))
+    capital_income = max(0, capital_gains["taxable_gain"]) + investment_income["total"]
     surtax_base = taxable_income + capital_income
     threshold = tax_data["surtax_threshold"]
     if surtax_base > threshold:
@@ -424,7 +505,7 @@ def calculate_refund(parsed_data: dict, personal: dict) -> dict:
         parsed_data.get("insurance", []), primary_id, primary_agg, tax_data
     )
 
-    gross_tax = income_tax["total_tax"] + surtax + capital_gains["tax"]
+    gross_tax = income_tax["total_tax"] + surtax + capital_gains["tax"] + investment_income["tax"]
 
     # Use employer-applied credits as baseline (nekudot + pension/45A already in withholding).
     # Only add credits NOT applied by employer: donations and private insurance.
@@ -432,14 +513,35 @@ def calculate_refund(parsed_data: dict, personal: dict) -> dict:
     employer_other_credits = 0
     for f106 in parsed_data.get("form_106", []):
         if f106.get("person_id") == primary_id:
-            employer_other_credits += f106.get("section_45a_credit", 0)
+            # "Other credits given by the employer" already includes §45א (and the §11 discount).
+            employer_other_credits += f106.get("employer_other_credits", 0) or f106.get("section_45a_credit", 0)
 
     employer_total_credits = employer_credits + employer_other_credits
     additional_credits = donations_credit["credit"] + insurance_credit["credit"]
     total_credits = employer_total_credits + additional_credits
     net_tax = max(0, gross_tax - total_credits)
 
-    total_withheld = primary_agg["total_tax_withheld"] + personal.get("national_insurance_tax_withheld", 0)
+    withholding = {
+        "payroll": primary_agg["total_tax_withheld"],
+        "section_102": primary_agg.get("total_section_102_capital_gain_tax", 0),
+        "national_insurance": personal.get("national_insurance_tax_withheld", 0),
+        "field_040": sum(c.get("tax_withheld_040", 0) for c in certificates)
+                     + sum(w["tax_withheld"] for w in withdrawals),
+        "field_043": sum(c.get("tax_withheld_043", 0) for c in certificates),
+        "other": personal.get("other_withholding", 0),
+    }
+    total_withheld = sum(withholding.values())
+
+    warnings = list(parsed_data.get("warnings", []))
+    if bool(primary_agg.get("total_section_102_capital_gain")) != bool(withholding["section_102"]):
+        warnings.append("Form 106 shows only one of the §102 capital gain and its tax — check both rows")
+    if insurance_credit["eligible_amount"] < insurance_credit["total_premiums"] and "pension_min_deposit_45a" not in tax_data:
+        warnings.append(f"Life-insurance credit may be understated: tax_years.json has no pension_min_deposit_45a for {year}")
+    if insurance_credit["eligible_amount"] < insurance_credit["total_premiums"] and insurance_credit["employer_deposit_missing"]:
+        warnings.append("Life-insurance credit may be understated: the employer's pension deposit (248/249) was not read "
+                        "on every Form 106 — fill in total_pension_employer and recalculate")
+    if any(i.get("claimed_by") == primary_id and i.get("kind") == "disability" for i in parsed_data.get("insurance", [])):
+        warnings.append("Loss-of-earning-capacity premiums are a deduction, which this calculator does not model")
     refund = total_withheld - net_tax
 
     return {
@@ -459,6 +561,9 @@ def calculate_refund(parsed_data: dict, personal: dict) -> dict:
         "pension_credit": pension_credit,
         "insurance_credit": insurance_credit,
         "capital_gains": capital_gains,
+        "investment_income": investment_income,
+        "withholding": {k: round(v, 2) for k, v in withholding.items()},
+        "warnings": warnings,
         "summary": {
             "gross_tax": round(gross_tax, 2),
             "employer_credits": round(employer_total_credits, 2),

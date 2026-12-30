@@ -37,9 +37,15 @@ def generate_report(calc: dict) -> str:
     for i, f in enumerate(calc["files_inventory"], 1):
         status_map = {"used": "נקרא", "manual": "ידני", "skipped": "דולג"}
         status_he = status_map.get(f["status"], f["status"])
-        type_map = {"form_106": "טופס 106", "donation": "קבלת תרומה", "brokerage": "דוח ברוקר", "pension": "פנסיה", "insurance": "ביטוח", "unknown": "לא מזוהה"}
+        type_map = {"form_106": "טופס 106", "donation": "קבלת תרומה", "brokerage": "דוח ברוקר", "form_867": "טופס 867", "gemel_withdrawal": "משיכה מקופת גמל להשקעה", "pension": "פנסיה", "insurance": "ביטוח", "unknown": "לא מזוהה"}
         lines.append(f"| {i} | {f['path']} | {type_map.get(f['type'], f['type'])} | {status_he} | {f.get('reason', '')} |")
     lines.append("")
+
+    if calc.get("warnings"):
+        lines.append("### לבדיקה לפני הגשה")
+        lines.append("")
+        lines.extend(f"- {w}" for w in calc["warnings"])
+        lines.append("")
 
     # 2. Personal Details
     lines.append("## 2. פרטים אישיים")
@@ -145,6 +151,16 @@ def generate_report(calc: dict) -> str:
             lines.append(f"**הפסד להעברה:** {fmt(cg['carry_forward_loss'])} ₪")
         lines.append("")
 
+    inv = calc.get("investment_income")
+    if inv and inv["items"]:
+        lines.append("## 6b. ריבית, דיבידנד וקופת גמל להשקעה")
+        lines.append("")
+        lines.append("| סוג | קובץ | שיעור | סכום (₪) | מס (₪) |")
+        lines.append("|-----|------|-------|----------|--------|")
+        for i in inv["items"]:
+            lines.append(f"| {i['type']} | {i['source']} | {i['rate']*100:g}% | {fmt(i['amount'])} | {fmt(i['tax'])} |")
+        lines.append("")
+
     # 7. Nekudot Zikui
     lines.append("## 7. נקודות זיכוי")
     lines.append("")
@@ -186,14 +202,19 @@ def generate_report(calc: dict) -> str:
     lines.append("")
     lines.append("| פריט | סכום (₪) |")
     lines.append("|------|----------|")
-    lines.append(f"| מס ברוטו (מדרגות + יסף + רווח הון) | {fmt(summary['gross_tax'])} |")
-    lines.append(f"| זיכויים שהוחלו ע\"י המעסיק (נקודות + 45א) | -{fmt(summary.get('employer_credits', nz['total_nis'] + pc['credit']))} |")
+    lines.append(f"| מס ברוטו (מדרגות + יסף + הון) | {fmt(summary['gross_tax'])} |")
+    lines.append(f"| זיכויים שהוחלו ע\"י המעסיק (נקודות + 45א + אחרים) | -{fmt(summary.get('employer_credits', nz['total_nis'] + pc['credit']))} |")
     lines.append(f"| זיכוי תרומות (סעיף 46) | -{fmt(dc['credit'])} |")
     ic = calc.get("insurance_credit")
     if ic and ic["credit"] > 0:
         lines.append(f"| זיכוי ביטוח חיים (סעיף 45א) | -{fmt(ic['credit'])} |")
     lines.append(f"| **חבות מס נטו** | **{fmt(summary['net_tax_liability'])}** |")
     lines.append(f"| מס שנוכה במקור | {fmt(summary['total_tax_withheld'])} |")
+    labels = {"payroll": "משכורת (042)", "section_102": "רווח הון סעיף 102 (042)", "national_insurance": "ביטוח לאומי",
+              "field_040": "867 וקופת גמל (040)", "field_043": "ריבית (043)", "other": "אחר"}
+    for key, amount in calc.get("withholding", {}).items():
+        if amount:
+            lines.append(f"| — מזה: {labels[key]} | {fmt(amount)} |")
     lines.append("")
 
     if summary["is_refund"]:
