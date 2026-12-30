@@ -175,6 +175,7 @@
     "donation_credit_rate": 0.35,
     "pension_45a_credit_rate": 0.35,
     "pension_45a_employee_ceiling_pct": 0.07,
+    "pension_min_deposit_45a": 22790,
     "capital_gains_rate": 0.25,
     "capital_gains_rate_substantial": 0.3,
     "mashkoret_mezaka_monthly": 9400
@@ -220,6 +221,7 @@
     "donation_credit_rate": 0.35,
     "pension_45a_credit_rate": 0.35,
     "pension_45a_employee_ceiling_pct": 0.07,
+    "pension_min_deposit_45a": 24069,
     "capital_gains_rate": 0.25,
     "capital_gains_rate_substantial": 0.3,
     "mashkoret_mezaka_monthly": 9700
@@ -265,6 +267,7 @@
     "donation_credit_rate": 0.35,
     "pension_45a_credit_rate": 0.35,
     "pension_45a_employee_ceiling_pct": 0.07,
+    "pension_min_deposit_45a": 24069,
     "capital_gains_rate": 0.25,
     "capital_gains_rate_substantial": 0.3,
     "surtax_rate_capital_extra": 0.02,
@@ -311,6 +314,7 @@
     "donation_credit_rate": 0.35,
     "pension_45a_credit_rate": 0.35,
     "pension_45a_employee_ceiling_pct": 0.07,
+    "pension_min_deposit_45a": 26436,
     "capital_gains_rate": 0.25,
     "capital_gains_rate_substantial": 0.3,
     "surtax_rate_capital_extra": 0.02,
