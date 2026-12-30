@@ -77,11 +77,21 @@ Review the output. Report to the user:
   folder. Anything missing means a classifier or glob dropped it silently.
 - **If any key fields are zero or missing, ask the user to provide them**
 
-Do not trust the parser's numbers. Before using them, dump the raw text of each Form 106
-(`pdfplumber` / `pdftotext -layout`) and check every field against it. Fields observed to parse as
-0 when the PDF clearly shows a value: `tax_withheld`, `pension_employee`, `life_insurance`,
-`person_name`, `employer_name`. Also confirm `person_id` is the person's ת.ז and not the employer's
-תיק ניכויים — both are 9 digits and sit near each other on the form.
+**Read `warnings` first, and settle each one with the user before calculating:**
+- **Who is the registered spouse (בן זוג רשום)?** No document says. With two people the parser proposes
+  the higher earner and sets `primary_selection.needs_confirmation`. Ask, then rerun with `--primary <ID>`.
+- **`person_id` empty:** no number with a valid check digit was printed next to ת.ז / מספר זהות. The
+  parser never uses the employer's תיק ניכויים. Read the ID off the form and set it, here and in
+  `aggregated_106`; otherwise that 106 is left out.
+- **Donations:** confirm every receipt marked `needs_confirmation`, and any file where the summary table
+  and the receipts disagree (`donation_checks`). The amount comes only from a סה"כ, סכום or ₪ line, so a
+  receipt without one is 0 and needs manual entry.
+- **Joint 867:** it counts in full for the person in `counted_for`. Never count it for both spouses.
+
+Do not trust the parser's numbers. Before using them, dump the raw text of each Form 106, 867, גמל and
+insurance certificate (`pdfplumber` / `pdftotext -layout`) and check every field against it. On a 106,
+`gross_salary` must equal salary **plus** `section_102_work_income` (both rows are field 158), and
+`tax_withheld` must **not** include `section_102_capital_gain_tax`, which is kept apart.
 
 Scanned PDFs and images are NOT parsed. Read each one yourself (render the PDF, view the image)
 before concluding a document is irrelevant — donation receipts and insurance confirmations
@@ -190,10 +200,11 @@ Cross-check two of them against documents you already have, which is cheaper tha
 python3 ~/.claude/skills/israeli-tax-refund-filer/scripts/calculate_tax.py /tmp/tax-parsed-<YEAR>.json /tmp/tax-personal-<YEAR>.json > /tmp/tax-calc-<YEAR>.json
 ```
 
-**If the 106 shows a §102 capital gain**, add its tax (`מס רווח הון מנייר ערך`) to that person's
-`total_tax_withheld` under `aggregated_106` in the parsed JSON before calculating, unless it is already
-included. The parser reads one withholding row per 106, and the calculator credits only that total, so
-otherwise the gain is taxed and its withholding is never credited.
+**Check the withholding.** The calculator adds up the 106 tax, the §102 capital-gain tax
+(`מס רווח הון מנייר ערך`) and the 040/043 tax on 867 and גמל certificates; see `withholding` in its output.
+If the 106 shows a §102 capital gain, make sure `section_102` there equals that row, and do **not** also
+add it to `total_tax_withheld`. For a certificate the parser could not read, put its tax in
+`other_withholding` in the personal JSON.
 
 **Sanity-check the result before showing it.** Recompute what the employer should have withheld —
 brackets + surtax on salary alone, minus the credits the 106 says were applied — and compare with
@@ -206,9 +217,13 @@ refund.
 computed here. If `nekudot_zikui.total_nis` is higher than the 106's `nekudot_zikui_employer_nis`, the gap
 is a credit the employer missed and the estimate omits. Tell the user the amount and what caused it.
 
-**Life insurance rarely adds anything for a salaried filer.** Under §45א pension deposits and insurance
-premiums share one cap of 7% of qualifying income (insurance alone: 5%), and premiums already credited
-through payroll count against it. An employee who already fills it gets no credit for a private policy.
+**A private life policy can add a credit on top of a full pension credit.** §45א(ה)(2) gives a filer with
+regular pension deposits two allowances. On income insured for pension, deposits and premiums share 7% of
+qualifying income (premiums alone: 5%). On income that is **not** insured, such as equity income, there is a
+further 5%, worth up to 25% × 5,820 = 1,455 ₪ in 2025. So a filer whose pension fills the first allowance
+still gets 25% of the premium if enough salary is uninsured: compare `insured_income` (244/245) with
+`gross_salary`. If all of the salary is insured, a full pension leaves nothing. Premiums already credited
+through payroll count against the total.
 
 Treat any refund over a few thousand ₪ as a red flag to investigate, not a result to report.
 
@@ -420,8 +435,8 @@ Fill from the **per-person Form 106 parsed data**, NOT from calculated totals:
 |-------------|-------------|-------------|
 | `txt158` | primary `gross_salary` | Salary — registered spouse |
 | `txt172` | spouse `gross_salary` | Salary — spouse |
-| `txtMasNuka69Rashum` | primary `tax_withheld` | Tax withheld — registered (per-person), **including §102 tax** |
-| `txtMasNuka69Bz` | spouse `tax_withheld` | Tax withheld — spouse (per-person) |
+| `txtMasNuka69Rashum` | primary `tax_withheld` + `section_102_capital_gain_tax` | Tax withheld — registered (per-person), **including §102 tax** |
+| `txtMasNuka69Bz` | spouse `tax_withheld` + `section_102_capital_gain_tax` | Tax withheld — spouse (per-person) |
 | `txt042` | sum of both | Tax withheld — total from the 106s, **including §102 tax** |
 | `txtSeif69` | number of 106 forms | Number of Form 106 attached |
 | `txt045` | primary `pension_employee` | Pension employee deposit — registered |
