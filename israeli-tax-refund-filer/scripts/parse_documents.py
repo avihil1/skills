@@ -773,13 +773,15 @@ def extract_brokerage(text: str, filename: str) -> list:
     return transactions
 
 
-def extract_form_867(text: str, filename: str) -> dict | None:
+def extract_form_867(text: str, filename: str, warn) -> dict | None:
     """Extract a bank's Form 867: income by field and rate, turnover and tax withheld.
 
-    Rows are matched by the 1301 field code printed on them. None if no row was read.
+    Rows are matched by the 1301 field code printed on them. Different amounts for the same field
+    and rate add up, unless a total row is printed; a repeated amount is taken as a copy of the
+    same row. A row labelled only as a loss is negative even when printed without a sign.
+    None if no row was read.
     """
-    interest, dividends, gains = {}, {}, {}
-    single = {}
+    rows = {}
     codes = ('13', '078', '043', '040', '141', '256')
     for line in text.split('\n'):
         nums = _numbers(line, codes)
@@ -788,32 +790,44 @@ def extract_form_867(text: str, filename: str) -> dict | None:
         nums = [n for n in nums if n["formatted"]] or nums
         amount, rate = nums[0]["value"], _rate_on_line(line)
         if _has_code(line, '043'):
-            single.setdefault("tax_withheld_043", amount)
+            key = ("tax_withheld_043", "", None)
         elif _has_code(line, '040'):
-            single.setdefault("tax_withheld_040", amount)
+            key = ("tax_withheld_040", "", None)
         elif _has_code(line, '256'):
-            single.setdefault("turnover", amount)
+            key = ("turnover", "", None)
         elif _has_code(line, '141'):
-            dividends.setdefault('141', {"field": '141', "rate": rate or 0.25, "amount": amount})
+            key = ("dividends", '141', rate or 0.25)
         elif _has_code(line, '078'):
-            interest.setdefault('078', {"field": '078', "rate": 0.15, "amount": amount})
+            key = ("interest", '078', 0.15)
         elif 'ריבית' in line and rate and 'נוכה' not in line:
-            interest.setdefault(rate, {"field": "", "rate": rate, "amount": amount})
+            key = ("interest", "", rate)
         elif re.search(r'רי?ווח|הפסד', line) and 'הון' in line and (_has_code(line, '13') or rate) and 'נוכה' not in line:
-            code = '13' if _has_code(line, '13') else ''
-            rate = rate or 0.25
-            gains.setdefault((code, rate), {"code": code, "rate": rate, "amount": amount})
-    if not (interest or dividends or gains or single):
+            key = ("capital_gains", '13' if _has_code(line, '13') else '', rate or 0.25)
+            if not re.search(r'רי?ווח', line):
+                amount = -abs(amount)
+        else:
+            continue
+        amounts = rows.setdefault(key, {True: [], False: []})[bool(re.search(_TOTAL, line))]
+        if amount in amounts:
+            warn(f"{filename}: {amount:,.2f} appears twice for {' '.join(filter(None, key[:2]))} — "
+                 f"counted once; check that it is a copy")
+        else:
+            amounts.append(amount)
+    if not rows:
         return None
+
+    amounts = {key: round(sum(found[True] or found[False]), 2) for key, found in rows.items()}
+
+    def items(kind, code_name):
+        return [{code_name: code, "rate": rate, "amount": amount}
+                for (k, code, rate), amount in amounts.items() if k == kind]
     return {
         "file": filename,
         "person_ids": find_person_ids(text)[0],
-        "interest": list(interest.values()),
-        "dividends": list(dividends.values()),
-        "capital_gains": list(gains.values()),
-        "turnover": single.get("turnover", 0.0),
-        "tax_withheld_040": single.get("tax_withheld_040", 0.0),
-        "tax_withheld_043": single.get("tax_withheld_043", 0.0),
+        "interest": items("interest", "field"),
+        "dividends": items("dividends", "field"),
+        "capital_gains": items("capital_gains", "code"),
+        **{k: amounts.get((k, "", None), 0.0) for k in ("turnover", "tax_withheld_040", "tax_withheld_043")},
     }
 
 
@@ -1004,7 +1018,7 @@ def parse_folder(folder_path: str, tax_year: str, primary_id: str | None = None)
             result["files"].append({"path": filename, "type": "donation", "status": "used", "reason": ""})
 
         elif doc_type in ("brokerage", "form_867"):
-            cert = extract_form_867(text, filename) if doc_type == "form_867" else None
+            cert = extract_form_867(text, filename, warn) if doc_type == "form_867" else None
             if cert:
                 result["form_867"].append(cert)
             # A certificate's own gain line already sums its trades.
@@ -1054,6 +1068,7 @@ def parse_folder(folder_path: str, tax_year: str, primary_id: str | None = None)
                 "total_health_tax": 0,
                 "total_pension_employee": 0,
                 "total_pension_employer": 0,
+                "pension_employer_missing": [],
                 "total_nekudot_zikui_employer_nis": 0,
                 "total_keren_hishtalmut_salary": 0,
                 "total_insured_income": 0,
@@ -1072,6 +1087,8 @@ def parse_folder(folder_path: str, tax_year: str, primary_id: str | None = None)
         agg["total_health_tax"] += form["health_tax"]
         agg["total_pension_employee"] += form["pension_employee"]
         agg["total_pension_employer"] += form["pension_employer"]
+        if form["pension_employee"] and not form["pension_employer"]:
+            agg["pension_employer_missing"].append(form["file"])
         agg["total_nekudot_zikui_employer_nis"] += form.get("nekudot_zikui_employer_nis", 0)
         agg["total_keren_hishtalmut_salary"] += form.get("keren_hishtalmut_salary", 0)
         agg["total_insured_income"] += form.get("insured_income", 0)

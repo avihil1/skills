@@ -301,43 +301,52 @@ def calculate_insurance_credit(insurance: list, primary_id: str, aggregated_106:
 
     s.45א(ה)(2) adds up two allowances for a filer whose pension deposits pass a minimum
     (עמית מוטב, s.47):
-      (א) 7% of insured income, shared with pension deposits; insurance alone at most 5%.
-          Pension fills it first because its credit rate is higher.
+      (א) 7% of insured income up to the salary ceiling, shared with pension deposits; insurance
+          alone at most 5%. Pension fills it first because its credit rate is higher.
       (ב) 5% of income that is NOT insured for pension (equity income, bonuses), up to twice
-          the salary ceiling less the insured part. Pension withheld on the insured salary
-          does not use it, so a full pension credit and a premium credit can both be given.
-    Other filers have only the shared 7% (s.45א(ד)). Premiums already credited through payroll
-    come off the total.
+          the salary ceiling less the insured part. Pension within (א) does not use it, so a
+          full pension credit and a premium credit can both be given.
+    Other filers have only a shared 7% of qualifying salary, insured or not (s.45א(ד)). Premiums
+    already credited through payroll come off the total.
     """
     claimable = [i for i in insurance if i.get("claimed_by") == primary_id and i.get("kind", "life") == "life"]
     total_premiums = sum(i["amount"] for i in claimable)
     pension = calculate_pension_credit(aggregated_106, tax_data)
-    shared_room = max(0, min(pension["ceiling_amount"] - pension["qualifying_amount"],
-                             pension["salary_for_ceiling"] * 0.05))
+    pension_used = pension["qualifying_amount"]
+    shared_income = pension["salary_for_ceiling"]
 
     gross = aggregated_106.get("total_gross_salary", 0)
     # Without field 244/245, assume all salary except the §102 benefit is insured.
     insured = min(gross, aggregated_106.get("total_insured_income", 0)
                   or gross - aggregated_106.get("total_section_102_work_income", 0))
     employee = aggregated_106.get("total_pension_employee", 0)
-    # The employer always deposits at least the employee's share, so use that if it was not read.
-    deposits = employee + max(employee, aggregated_106.get("total_pension_employer", 0))
+    # Only what the 106 reports: an employer may deposit less than the employee (6.5% against 7%).
+    employer = aggregated_106.get("total_pension_employer", 0)
+    deposits = employee + employer
     minimum = tax_data.get("pension_min_deposit_45a")
     salary_cap = tax_data["mashkoret_mezaka_monthly"] * 12
+    eligible_member = bool(minimum) and deposits >= minimum
     uninsured_room = 0
-    if minimum and deposits >= minimum:
-        uninsured_room = 0.05 * min(gross - insured, 2 * salary_cap - min(salary_cap, insured))
+    if eligible_member:
+        shared_income = min(salary_cap, insured)
+        uninsured_room = 0.05 * min(gross - insured, 2 * salary_cap - shared_income)
+    shared_left = shared_income * tax_data["pension_45a_employee_ceiling_pct"] - pension_used
+    shared_room = max(0, min(shared_left, shared_income * 0.05))
+    # Pension credited beyond (א) can only have come out of (ב).
+    uninsured_room = max(0, uninsured_room + min(0, shared_left))
 
     limit = max(0, shared_room + uninsured_room - aggregated_106.get("total_life_insurance", 0))
     eligible = min(total_premiums, limit)
     credit_rate = 0.25
     credit = eligible * credit_rate
+    employer_missing = employee > 0 and (not employer or bool(aggregated_106.get("pension_employer_missing")))
 
     return {
         "policies": claimable,
         "total_premiums": round(total_premiums, 2),
         "shared_room": round(shared_room, 2),
         "uninsured_income_room": round(uninsured_room, 2),
+        "employer_deposit_missing": bool(minimum) and not eligible_member and employer_missing,
         "eligible_amount": round(eligible, 2),
         "credit_rate": credit_rate,
         "credit": round(credit, 2),
@@ -528,6 +537,9 @@ def calculate_refund(parsed_data: dict, personal: dict) -> dict:
         warnings.append("Form 106 shows only one of the §102 capital gain and its tax — check both rows")
     if insurance_credit["eligible_amount"] < insurance_credit["total_premiums"] and "pension_min_deposit_45a" not in tax_data:
         warnings.append(f"Life-insurance credit may be understated: tax_years.json has no pension_min_deposit_45a for {year}")
+    if insurance_credit["eligible_amount"] < insurance_credit["total_premiums"] and insurance_credit["employer_deposit_missing"]:
+        warnings.append("Life-insurance credit may be understated: the employer's pension deposit (248/249) was not read "
+                        "on every Form 106 — fill in total_pension_employer and recalculate")
     if any(i.get("claimed_by") == primary_id and i.get("kind") == "disability" for i in parsed_data.get("insurance", [])):
         warnings.append("Loss-of-earning-capacity premiums are a deduction, which this calculator does not model")
     refund = total_withheld - net_tax

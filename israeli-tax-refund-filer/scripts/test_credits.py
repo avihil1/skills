@@ -118,8 +118,9 @@ def demo():
 
     # s.45א(ה)(2)(ב): income not insured for pension gives premiums 5% of their own, so a filer
     # gets the full pension credit (35% x 7% x 116,400 = 2,851.80) AND 25% of the premium
-    def own(premium, salary=500_000, insured=300_000, pension=20_000, year="2025", **extra):
-        agg = {"total_pension_employee": pension, "total_gross_salary": salary, "total_insured_income": insured, **extra}
+    def own(premium, salary=500_000, insured=300_000, pension=20_000, employer=20_000, year="2025", **extra):
+        agg = {"total_pension_employee": pension, "total_pension_employer": employer,
+               "total_gross_salary": salary, "total_insured_income": insured, **extra}
         params = load_tax_year_data(year)
         return (calculate_pension_credit(agg, params)["credit"], calculate_insurance_credit(
             [{"claimed_by": "1", "amount": premium}], "1", agg, params)["credit"])
@@ -128,13 +129,34 @@ def demo():
     assert own(4_000, insured=440_000)[1] == 750                 # 60,000 uninsured x 5% = 3,000
     assert own(4_000, insured=500_000)[1] == 0                   # all salary insured: shared cap only
     assert own(4_000, total_life_insurance=3_000)[1] == 705      # payroll premiums used 3,000 of 5,820
-    assert own(4_000, pension=9_000)[1] == 0                     # deposits below the עמית מוטב minimum
+    # עמית מוטב minimum, 24,069: actual deposits, even if the employer's are below the employee's
+    low = {"salary": 250_000, "insured": 200_000, "pension": 12_050}
+    assert own(9_000, employer=12_018, **low)[1] == 0            # 24,068
+    assert own(9_000, employer=12_019, **low)[1] == 625          # 24,069: 25% x 5% x 50,000
+    assert own(9_000, employer=11_500, **low)[1] == 0
+    # insured below the salary ceiling: the shared 7% runs on the insured 100,000, not on 116,400
+    part = {"salary": 200_000, "insured": 100_000, "employer": 19_000}
+    assert own(9_000, pension=6_000, **part)[1] == 1_500         # 25% x (1,000 shared + 5,000 uninsured)
+    assert own(9_000, pension=8_000, **part)[1] == 1_000         # pension took 1,000 of the uninsured part
     # field 244/245 not read: only the §102 benefit is known to be uninsured
     assert own(4_000, insured=0)[1] == 0
     assert own(4_000, insured=0, total_section_102_work_income=200_000)[1] == 1_000
     # loss-of-earning-capacity premiums are a deduction, not a credit
     assert calculate_insurance_credit([{"claimed_by": "1", "amount": 1_000, "kind": "disability"}], "1",
                                       {"total_gross_salary": 100_000}, td)["credit"] == 0
+
+    # an employer deposit that was not read is not guessed: no extra allowance, and a warning
+    def unread(**agg):
+        data = {"tax_year": "2025", "files": [], "persons": {"primary": {"id": "1"}, "spouse": None}, "form_106": [],
+                "insurance": [{"claimed_by": "1", "amount": 4_000}],
+                "aggregated_106": {"1": {"employers": [], "total_gross_salary": 500_000, "total_tax_withheld": 0,
+                                         "total_insured_income": 300_000, "total_pension_employee": 20_000, **agg}}}
+        calc = calculate_refund(data, {})
+        return calc["insurance_credit"]["credit"], any("248/249" in w for w in calc["warnings"])
+    assert unread() == (0, True)
+    assert unread(total_pension_employer=2_000, pension_employer_missing=["b.pdf"]) == (0, True)
+    assert unread(total_pension_employer=2_000) == (0, False)    # reported, and too low
+    assert unread(total_pension_employer=20_000) == (1_000, False)
 
     # premiums already credited through payroll use up the same allowance
     base = refund(life_insurance=1_000, employer_45a=2_350)["summary"]["refund_or_owed"]

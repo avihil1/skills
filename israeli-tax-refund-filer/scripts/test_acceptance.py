@@ -62,6 +62,7 @@ DOCS = {
 def demo():
     parsed = parse(DOCS)
     assert not parsed["warnings"], parsed["warnings"]
+    assert parsed["aggregated_106"][DANA]["pension_employer_missing"] == ["106.pdf"]     # no 248/249 row
     calc = calculate_refund(parsed, {"gender": "male"})
     due = -calc["summary"]["refund_or_owed"]
     assert abs(due - BALANCE_DUE) <= TOLERANCE, f"balance due {due:,.2f}, by hand {BALANCE_DUE:,.2f}"

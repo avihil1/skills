@@ -219,11 +219,11 @@ is a credit the employer missed and the estimate omits. Tell the user the amount
 
 **A private life policy can add a credit on top of a full pension credit.** §45א(ה)(2) gives a filer with
 regular pension deposits two allowances. On income insured for pension, deposits and premiums share 7% of
-qualifying income (premiums alone: 5%). On income that is **not** insured, such as equity income, there is a
-further 5%, worth up to 25% × 5,820 = 1,455 ₪ in 2025. So a filer whose pension fills the first allowance
-still gets 25% of the premium if enough salary is uninsured: compare `insured_income` (244/245) with
-`gross_salary`. If all of the salary is insured, a full pension leaves nothing. Premiums already credited
-through payroll count against the total.
+that income, up to the salary ceiling (premiums alone: 5%). On income that is **not** insured, such as
+equity income, there is a further 5%, worth up to 25% × 5,820 = 1,455 ₪ in 2025. So a filer whose pension
+fills the first allowance still gets 25% of the premium if enough salary is uninsured: compare
+`insured_income` (244/245) with `gross_salary`. If all of the salary is insured, a full pension leaves
+nothing. Premiums already credited through payroll count against the total.
 
 Treat any refund over a few thousand ₪ as a red flag to investigate, not a result to report.
 

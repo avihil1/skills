@@ -14,6 +14,7 @@ import tempfile
 from pathlib import Path
 
 import parse_documents as pd
+from calculate_tax import calculate_capital_gains, capital_gain_transactions, load_tax_year_data
 
 DANA, YOAV = "123456782", "876543216"       # synthetic, valid check digit
 DEDUCTION_FILE = "912345675"                # also valid, so only its label can rule it out
@@ -193,6 +194,30 @@ LIFE = pdf(
 )
 
 
+def test_867_rows():
+    """Losses and several rows for one field and rate."""
+    def tax(*rows):
+        r = parse({"867.pdf": [pdf("אישור ניכוי מס במקור לשנת המס 2025 טופס 867", *rows)]})
+        cert, = r["form_867"]
+        gains = calculate_capital_gains(capital_gain_transactions({}, {}, [cert]), load_tax_year_data("2025"))
+        return cert, gains["tax"], warned(r, "appears twice")
+
+    gain = ("2,000.00", "רווח הון 25% קוד 13", "")
+    signed, unsigned = ("-1,000.00", "הפסד הון 25% קוד 13", ""), ("1,000.00", "הפסד הון 25% קוד 13", "")
+    for loss in (signed, unsigned):
+        cert, due, _ = tax(loss)
+        assert (cert["capital_gains"], due) == ([{"code": "13", "rate": 0.25, "amount": -1_000}], 0)
+        for rows in ((gain, loss), (loss, gain)):
+            assert tax(*rows)[1:] == (250, False), rows
+    assert tax(("1,000.00", "רווח/הפסד הון 25% קוד 13", ""))[1] == 250      # the label names both: keep the sign
+    assert tax(gain, gain)[1:] == (500, True)                               # a copy of the same row
+    assert tax(gain, unsigned, ("1,000.00", "סה\"כ רווח הון 25% קוד 13", ""))[1:] == (250, False)
+
+    cert = tax(("1,000.00", "ריבית 15%", "078"), ("500.00", "ריבית 15%", "078"),
+               ("150.00", "מס שנוכה מריבית", "043"), ("75.00", "מס שנוכה מריבית", "043"))[0]
+    assert (cert["interest"][0]["amount"], cert["tax_withheld_043"]) == (1_500, 225)
+
+
 def test_certificates():
     docs = {"106a.pdf": [plain_106(DANA, "300,000")], "106b.pdf": [plain_106(YOAV, "200,000")],
             "867.pdf": [BANK_867], "gemel.pdf": [GEMEL], "life.pdf": [LIFE]}
@@ -229,6 +254,7 @@ def demo():
     test_ids_and_primary()
     test_hilan_106()
     test_donations()
+    test_867_rows()
     test_certificates()
     print("ok: person ID and primary, Hilan 106 rows, donations per page, 867 / גמל / insurance certificates")
 
